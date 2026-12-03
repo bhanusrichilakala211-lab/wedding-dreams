@@ -1,0 +1,159 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+enum Role {
+  COUPLE
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum PayoutStatus {
+  NOT_SET
+  PENDING_KYC
+  ACTIVE
+  REJECTED
+}
+
+enum DreamStatus {
+  ACTIVE
+  COMPLETED
+  HIDDEN
+  CLOSED
+}
+
+enum ContributionStatus {
+  CREATED
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum ReportStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+}
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  passwordHash String
+  role         Role       @default(COUPLE)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+  wedding      Wedding?
+}
+
+model Wedding {
+  id                String       @id @default(cuid())
+  ownerId           String       @unique
+  owner             User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  slug              String       @unique
+  brideName         String
+  groomName         String
+  weddingDate       DateTime
+  location          String?
+  profileImageUrl   String?
+  coverImageUrl     String?
+  welcomeMessage    String?
+  isPublished       Boolean      @default(false)
+  razorpayAccountId String?      // Route linked account (acc_xxx)
+  payoutStatus      PayoutStatus @default(NOT_SET)
+  createdAt         DateTime     @default(now())
+  dreams            Dream[]
+  contributions     Contribution[]
+  reports           Report[]
+}
+
+model Dream {
+  id                     String      @id @default(cuid())
+  weddingId              String
+  wedding                Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  title                  String
+  description            String?
+  imageUrl               String?
+  targetAmount           Int         // paise
+  offlineCollectedAmount Int         @default(0) // paise, couple-entered
+  status                 DreamStatus @default(ACTIVE)
+  sortOrder              Int         @default(0)
+  createdAt              DateTime    @default(now())
+  contributions          Contribution[]
+  @@index([weddingId])
+}
+
+model Contribution {
+  id            String             @id @default(cuid())
+  dreamId       String
+  dream         Dream              @relation(fields: [dreamId], references: [id])
+  weddingId     String
+  wedding       Wedding            @relation(fields: [weddingId], references: [id])
+  guestName     String
+  guestEmail    String?
+  guestPhone    String?
+  message       String?
+  amount        Int                // paise, exactly what the guest chose
+  showPublicly  Boolean            @default(false)
+  isAnonymous   Boolean            @default(false)
+  status        ContributionStatus @default(CREATED)
+  receiptToken  String             @unique @default(cuid())
+  receiptNumber String?            @unique
+  createdAt     DateTime           @default(now())
+  payments      Payment[]
+  reports       Report[]
+  @@index([weddingId, status])
+}
+
+model Payment {
+  id                String       @id @default(cuid())
+  contributionId    String
+  contribution      Contribution @relation(fields: [contributionId], references: [id])
+  razorpayOrderId   String       @unique
+  razorpayPaymentId String?      @unique
+  method            String?
+  status            String       @default("created")
+  feeAmount         Int?         // paise, gateway fee borne by couple
+  failureReason     String?
+  createdAt         DateTime     @default(now())
+}
+
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  provider    String
+  eventId     String   @unique
+  type        String
+  processedAt DateTime @default(now())
+}
+
+model Report {
+  id             String        @id @default(cuid())
+  weddingId      String
+  wedding        Wedding       @relation(fields: [weddingId], references: [id])
+  contributionId String?
+  contribution   Contribution? @relation(fields: [contributionId], references: [id])
+  reporterContact String
+  type           String
+  description    String
+  status         ReportStatus  @default(OPEN)
+  adminNotes     String?
+  createdAt      DateTime      @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  meta      Json?
+  createdAt DateTime @default(now())
+}
